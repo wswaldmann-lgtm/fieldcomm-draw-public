@@ -24,25 +24,49 @@
         { id: "pl", name: "Plumber", trade: "plumbing", people: 2, hrs: 8 },
         { id: "el", name: "Electrician", trade: "electrical", people: 2, hrs: 8 },
       ],
-      // rate = units per man-hour (estimate until measured)
+      // rate = units per man-hour (estimate until measured); preds = ids of tasks that must finish first
       acts: [
-        { id: "a1", name: "Sill plates & layout", trade: "framing", qty: 156, unit: "LF", rate: 20, pred: null },
-        { id: "a2", name: "Frame walls", trade: "framing", qty: 290, unit: "LF", rate: 4, pred: "a1" },
-        { id: "a3", name: "Wall sheathing", trade: "framing", qty: 70, unit: "sht", rate: 3.5, pred: "a2" },
-        { id: "a4", name: "Set roof trusses", trade: "framing", qty: 22, unit: "ea", rate: 0.8, pred: "a2" },
-        { id: "a5", name: "Roof sheathing", trade: "framing", qty: 42, unit: "sht", rate: 3, pred: "a4" },
-        { id: "a6", name: "Windows & ext. doors", trade: "framing", qty: 11, unit: "ea", rate: 0.5, pred: "a3" },
-        { id: "a7", name: "Dry-in underlayment", trade: "roofing", qty: 14, unit: "sq", rate: 1, pred: "a5" },
-        { id: "a8", name: "Shingles", trade: "roofing", qty: 14, unit: "sq", rate: 0.5, pred: "a7" },
-        { id: "a9", name: "Rough plumbing", trade: "plumbing", qty: 9, unit: "fixt", rate: 0.12, pred: "a7" },
-        { id: "a10", name: "Rough electrical", trade: "electrical", qty: 1140, unit: "sf", rate: 25, pred: "a7" },
+        { id: "a1", name: "Sill plates & layout", trade: "framing", qty: 156, unit: "LF", rate: 20, preds: [] },
+        { id: "a2", name: "Frame walls", trade: "framing", qty: 290, unit: "LF", rate: 4, preds: ["a1"] },
+        { id: "a3", name: "Wall sheathing", trade: "framing", qty: 70, unit: "sht", rate: 3.5, preds: ["a2"] },
+        { id: "a4", name: "Set roof trusses", trade: "framing", qty: 22, unit: "ea", rate: 0.8, preds: ["a2"] },
+        { id: "a5", name: "Roof sheathing", trade: "framing", qty: 42, unit: "sht", rate: 3, preds: ["a4"] },
+        { id: "a6", name: "Windows & ext. doors", trade: "framing", qty: 11, unit: "ea", rate: 0.5, preds: ["a3"] },
+        { id: "a7", name: "Dry-in underlayment", trade: "roofing", qty: 14, unit: "sq", rate: 1, preds: ["a5"] },
+        { id: "a8", name: "Shingles", trade: "roofing", qty: 14, unit: "sq", rate: 0.5, preds: ["a7"] },
+        { id: "a9", name: "Rough plumbing", trade: "plumbing", qty: 9, unit: "fixt", rate: 0.12, preds: ["a7"] },
+        { id: "a10", name: "Rough electrical", trade: "electrical", qty: 1140, unit: "sf", rate: 25, preds: ["a7"] },
       ],
       sched: {}, // "day|crewId" -> [{a, plan, done, hrs}]
       out: {},   // "day|crewId" -> true  (rain, inspection, crew off)
       sel: null,
     };
   }
+  // Task order. Returns the chain of ids from `from` back to `to` through predecessors, or null if there is none.
+  function predPath(acts, from, to, seen = new Set()) {
+    if (from === to) return [from];
+    seen.add(from);
+    for (const p of acts.find((a) => a.id === from).preds) {
+      if (seen.has(p)) continue;
+      const rest = predPath(acts, p, to, seen);
+      if (rest) return [from, ...rest];
+    }
+    return null;
+  }
+  // Older saves and backups hold one `pred` per task. Convert them, and skip links that are unknown, repeated or circular.
+  function normalizePreds(o) {
+    let skipped = 0;
+    const want = o.acts.map((a) => (Array.isArray(a.preds) ? a.preds : a.pred ? [a.pred] : []));
+    o.acts.forEach((a) => { a.preds = []; delete a.pred; });
+    o.acts.forEach((a, i) => want[i].forEach((p) => {
+      if (!o.acts.some((x) => x.id === p) || a.preds.includes(p) || predPath(o.acts, p, a.id)) skipped++;
+      else a.preds.push(p);
+    }));
+    return skipped;
+  }
   let S = load() || demo();
+  let editing = null; // task whose order editor is open (not saved)
+  let predMsg = "";   // refusal shown in that editor until the next action
   // pre-load the first two days so the board isn't empty
   if (!Object.keys(S.sched).length && !S._seeded) {
     S.sched["0|fA"] = [{ a: "a1", plan: 156, done: null, hrs: null }];
@@ -86,10 +110,10 @@
     const a = A(ch.a), cr = C(c), out = [];
     if (S.out[d + "|" + c]) out.push("crew is OUT this day");
     if (a.trade !== cr.trade) out.push(`${a.trade} work on a ${cr.trade} crew`);
-    if (a.pred) {
-      const f = finishDay(a.pred);
-      if (f == null) out.push(`${A(a.pred).name} isn't planned to finish in this window`);
-      else if (f > d) out.push(`starts before ${A(a.pred).name} finishes (${dayName(f)})`);
+    for (const p of a.preds) {
+      const f = finishDay(p);
+      if (f == null) out.push(`${A(p).name} isn't planned to finish in this window`);
+      else if (f > d) out.push(`starts before ${A(p).name} finishes (${dayName(f)})`);
     }
     return out;
   }
@@ -114,10 +138,32 @@
     render();
   }
 
+  function addPred(aid, pid) {
+    const a = A(aid);
+    if (!A(pid) || a.preds.includes(pid)) return;
+    const path = predPath(S.acts, pid, aid);
+    if (path) {
+      const chain = path.reverse().map((id) => A(id).name).join(" → ");
+      predMsg = `Can't add ${A(pid).name}: it already comes after ${a.name} (${chain}). Adding it would make a circular order.`;
+    } else a.preds.push(pid);
+    render();
+  }
+  function removePred(aid, pid) { const a = A(aid); a.preds = a.preds.filter((p) => p !== pid); render(); }
+
   // ---------- render ----------
   const MARK = { f: "🟢 FACT", i: "🟡 INTERP", b: "🔴 BLOCKED" };
   const tm = (k, t) => `<span class="tm ${k}">${t || MARK[k]}</span>`;
   function hint(t) { $("hint").innerHTML = t; }
+
+  function predEditor(a) {
+    const rest = S.acts.filter((x) => x.id !== a.id && !a.preds.includes(x.id));
+    return `<div class="preds" role="group" aria-label="Tasks that must finish before ${esc(a.name)}">
+        <div class="muted">Must finish first:</div>
+        ${a.preds.map((p) => `<div class="pr"><span>${esc(A(p).name)}</span><button type="button" class="use" data-predrm="${esc(p)}" aria-label="Remove ${esc(A(p).name)}">✕</button></div>`).join("") || `<div class="muted">Nothing. This task can start any time.</div>`}
+        ${rest.length ? `<div class="pr"><select data-predsel aria-label="Task to add"><option value="">Choose a task…</option>${rest.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select><button type="button" class="use" data-predadd>Add</button></div>` : ""}
+        ${predMsg ? `<div class="iss" role="alert">🔴 ${esc(predMsg)}</div>` : ""}
+      </div>`;
+  }
 
   function render() {
     // backlog
@@ -130,11 +176,13 @@
         <div class="r2">${fmt(a.qty)} ${a.unit} · ${fmt(dn)} in place · <b class="${tp > 0 ? "lft" : "okc"}">${tp > 0 ? fmt(tp) + " to plan" : "fully planned"}</b></div>
         <div class="r2">${m && !m.assumed ? tm("f") : tm("i", "🟡 EST")} plan rate <input class="rate" data-rate="${a.id}" value="${fmt(a.rate, 2)}" inputmode="decimal" aria-label="Planned rate for ${esc(a.name)}"> ${a.unit}/mh
           ${m ? `<span class="meas">measured <b>${fmt(m.rate, 2)}</b>${m.assumed ? "*" : ""} <button type="button" class="use" data-use="${a.id}">use</button></span>` : ""}</div>
-        <div class="r2 muted">${a.pred ? "after " + esc(A(a.pred).name) + " · " : ""}${fd != null ? "finishes " + dayName(fd) : "not finished in window"}</div>
+        <div class="r2 muted"><span>${a.preds.length ? "after " + a.preds.map((p) => esc(A(p).name)).join(", ") + " · " : ""}${fd != null ? "finishes " + dayName(fd) : "not finished in window"}</span> <button type="button" class="use" data-prededit="${a.id}" aria-expanded="${editing === a.id}" aria-label="${editing === a.id ? "Close" : "Edit"} order for ${esc(a.name)}">${editing === a.id ? "Close" : "Edit order"}</button></div>
+        ${editing === a.id ? predEditor(a) : ""}
         <div class="bar"><div style="width:${pct}%"></div></div>
       </div>`;
     }
     $("backlog").innerHTML = h;
+    predMsg = "";
 
     // grid
     let g = `<table><thead><tr><th class="crewh">Crew</th>`;
@@ -197,6 +245,21 @@
     if (t.closest("input")) return;
     const use = t.closest("[data-use]");
     if (use) { const a = A(use.dataset.use), m = measured(a.id); if (m) { a.rate = Math.round(m.rate * 100) / 100; render(); } return; }
+    const ed = t.closest("[data-prededit]");
+    if (ed) {
+      const id = ed.dataset.prededit;
+      editing = editing === id ? null : id; render();
+      document.querySelector(`[data-prededit="${id}"]`).focus(); return;
+    }
+    const box = t.closest(".preds");
+    if (box) { // the editor sits inside the task card, so its clicks must not select the task
+      const rmp = t.closest("[data-predrm]"), sel = box.querySelector("[data-predsel]");
+      if (rmp) removePred(editing, rmp.dataset.predrm);
+      else if (t.closest("[data-predadd]") && sel.value) addPred(editing, sel.value);
+      else return;
+      const next = document.querySelector("[data-predsel]") || document.querySelector(`[data-prededit="${editing}"]`);
+      next.focus(); return;
+    }
     const out = t.closest("[data-out]");
     if (out) { const k = out.dataset.out; if (S.out[k]) delete S.out[k]; else S.out[k] = true; render(); return; }
     const rm = t.closest("[data-rm]");
@@ -208,7 +271,7 @@
   });
   document.addEventListener("keydown", (e) => {
     const act = e.target.closest && e.target.closest("[data-act]");
-    if (act && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act.click(); }
+    if (act === e.target && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act.click(); }
     if (e.key === "Escape" && S.sel) { S.sel = null; render(); }
   });
   document.addEventListener("change", (e) => {
@@ -238,7 +301,7 @@
 
   // ---------- save / backup / export ----------
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); $("saveStat").textContent = "Saved in this browser"; } catch (e) { $("saveStat").textContent = "Not saved (browser storage off) — use Backup"; } }
-  function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); return o && o.ver === 1 ? o : null; } catch (e) { return null; } }
+  function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || "null"); if (!o || o.ver !== 1) return null; normalizePreds(o); return o; } catch (e) { return null; } }
   function download(name, text, type) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -248,7 +311,7 @@
   $("restoreFile").onchange = (e) => {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
-    r.onload = () => { try { const o = JSON.parse(r.result); if (o.ver !== 1 || !Array.isArray(o.crews)) throw 0; S = o; render(); } catch (x) { hint("🔴 That file isn't a FieldComm plan backup."); } };
+    r.onload = () => { try { const o = JSON.parse(r.result); if (o.ver !== 1 || !Array.isArray(o.crews)) throw 0; const skipped = normalizePreds(o); S = o; editing = null; render(); if (skipped) hint(`🟡 Plan restored, but ${skipped} task order link${skipped > 1 ? "s were" : " was"} left out (circular, repeated or unknown task).`); } catch (x) { hint("🔴 That file isn't a FieldComm plan backup."); } };
     r.readAsText(f); e.target.value = "";
   };
   $("csv").onclick = () => {
@@ -256,7 +319,7 @@
     chips((ch, d, c) => L.push([dayName(d), C(c).name, A(ch.a).name, ch.plan, A(ch.a).unit, chipHrs(ch).toFixed(1), ch.done ?? "", ch.hrs ?? "", chipIssues(ch, d, c).join("; ")]));
     download(`fieldcomm-plan-${S.start}.csv`, L.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n") + "\n", "text/csv");
   };
-  $("reset").onclick = () => { if (confirm("Start over with the demo plan? Your changes in this browser will be replaced.")) { S = demo(); S.sched["0|fA"] = [{ a: "a1", plan: 156, done: null, hrs: null }]; S._seeded = true; render(); } };
+  $("reset").onclick = () => { if (confirm("Start over with the demo plan? Your changes in this browser will be replaced.")) { S = demo(); S.sched["0|fA"] = [{ a: "a1", plan: 156, done: null, hrs: null }]; S._seeded = true; editing = null; render(); } };
   $("printBtn").onclick = () => window.print();
 
   render();

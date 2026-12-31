@@ -30,7 +30,7 @@ main{padding-block:20px 48px;display:grid;gap:14px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button{font:600 15px var(--display);letter-spacing:.06em;text-transform:uppercase;padding:7px 12px;border-radius:4px;border:1px solid var(--rule);background:var(--sheet);color:var(--wall);cursor:pointer}
 button.pri{background:#0D1B2A;color:#fff;border-color:#0D1B2A}
-button:focus-visible,input:focus-visible,[data-act]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,[data-act]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .stat{font:12px var(--mono);color:var(--muted)}
 .hint{background:var(--knob);border:1px solid var(--knob-line);border-radius:6px;padding:8px 12px;font-size:14px}
 .status{list-style:none;margin:0;padding:12px 14px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;display:grid;gap:6px;font-size:14px}
@@ -46,6 +46,7 @@ button:focus-visible,input:focus-visible,[data-act]:focus-visible{outline:3px so
 .act:hover{background:var(--target)}
 .act.sel{background:var(--target);box-shadow:inset 4px 0 0 var(--gold)}
 .act.full{opacity:.6}
+.act.full:has(.preds){opacity:1}
 .act .r1{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .act .r2{font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .muted{color:var(--muted);font-size:12px}
@@ -55,6 +56,10 @@ button:focus-visible,input:focus-visible,[data-act]:focus-visible{outline:3px so
 .rate{width:52px;font:13px var(--mono);padding:1px 4px;border:1px solid var(--rule);border-radius:3px;background:var(--sheet);color:var(--wall)}
 .meas{font-size:12px;color:var(--fact)}
 .use{font-size:12px;padding:1px 6px}
+.preds{display:grid;gap:4px;padding:6px 8px;border:1px solid var(--rule);border-radius:4px;background:var(--paper);cursor:default}
+.preds .pr{display:flex;gap:6px;align-items:center;justify-content:space-between;font-size:12.5px}
+.preds select{flex:1;min-width:0;font:13px var(--body);padding:3px 4px;border:1px solid var(--rule);border-radius:3px;background:var(--sheet);color:var(--wall)}
+.preds .iss{color:var(--block);font-size:12px;line-height:1.35}
 .bar{height:5px;background:var(--rule);border-radius:3px;overflow:hidden}.bar>div{height:100%;background:var(--fact)}
 .gridbox{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
 .scroll{overflow-x:auto}

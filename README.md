@@ -60,7 +60,8 @@ survive a reload; Remove and Reset lot clear them. PDFs are read in your browser
 **Production planner.** [`planner.html`](https://wswaldmann-lgtm.github.io/fieldcomm-draw-public/planner.html)
 is a drag-and-drop two-week look-ahead for construction crews. Drag activities
 onto crew-days; crew-hours are checked against capacity, trade and sequence
-live; rain/inspection days zero a crew out; and each activity's planned rate
+live; **Edit order** on a task sets which tasks must finish first (circular orders
+are refused); rain/inspection days zero a crew out; and each activity's planned rate
 stays a 🟡 estimate until the crew's actual output measures it 🟢. Prints as a
 landscape look-ahead and exports CSV.
 
